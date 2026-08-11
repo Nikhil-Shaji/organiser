@@ -21,10 +21,10 @@ import llamaFsLogo from '../../../assets/llama_fs.png'
 const supportedFileTypes = ['.pdf', '.txt', '.png', '.jpg', '.jpeg', '.pptx', '.docx', '.xlsx'];
 
 function preorderTraversal(
-  node: { name: string; children?: any[]; summary?: string; src_path?: string },
+  node: { name: string; children?: any[]; summary?: string; src_path?: string; dst_path?: string },
   prevfilename: string,
   depth: number,
-  result: { filename: string; fullfilename: string; depth: number; summary?: string; src_path?: string }[] = [],
+  result: { filename: string; fullfilename: string; depth: number; summary?: string; src_path?: string; dst_path?: string }[] = [],
 ) {
   result.push({
     filename: node.name,
@@ -32,6 +32,7 @@ function preorderTraversal(
     depth,
     summary: node.summary,
     src_path: node.src_path,
+    dst_path: node.dst_path,
   });
 
   if (node.children) {
@@ -52,7 +53,8 @@ function buildTree(paths) {
   const root = { name: 'root', children: [] };
 
   paths.forEach(({ src_path, dst_path, summary }) => {
-    const parts = dst_path.split('/');
+    const normalizedDst = (dst_path || '').replace(/\\/g, '/');
+    const parts = normalizedDst.split('/');
     let currentLevel = root.children;
 
     parts.forEach((part, index) => {
@@ -60,8 +62,8 @@ function buildTree(paths) {
 
       if (!existingPath) {
         if (index === parts.length - 1) {
-          // It's a file, include the summary and source path
-          existingPath = { name: part, summary: summary, src_path: src_path };
+          // It's a file, include summary, src_path, and dst_path
+          existingPath = { name: part, summary: summary, src_path: src_path, dst_path: dst_path };
         } else {
           // It's a directory
           existingPath = { name: part, children: [] };
@@ -136,37 +138,46 @@ function MainScreen() {
 
 
   const handleConfirmSelectedChanges = async () => {
-    const returnedObj = [];
-    preOrderedFiles.forEach((file) => {
+    const returnedObj: any[] = [];
+    preOrderedFiles.forEach((file: any) => {
       const isAccepted = acceptedState[file.fullfilename];
       if (isAccepted) {
-        const noRootFileName = file.fullfilename.replace('/root/', '');
-        if (newOldMap.some((change) => change.dst_path === noRootFileName)) {
-          const acceptedChangeMap = newOldMap.find(
-            (change) => change.dst_path === noRootFileName,
-          );
+        if (file.src_path && file.dst_path) {
           returnedObj.push({
             base_path: filePath,
-            src_path: acceptedChangeMap.src_path,
-            dst_path: acceptedChangeMap.dst_path
+            src_path: file.src_path,
+            dst_path: file.dst_path,
           });
+        } else {
+          const noRootFileName = file.fullfilename.replace(/^\/root\//, '').replace(/\\/g, '/');
+          const matched = newOldMap.find(
+            (change: any) => (change.dst_path || '').replace(/\\/g, '/').replace(/^\/+/, '') === noRootFileName
+          );
+          if (matched) {
+            returnedObj.push({
+              base_path: filePath,
+              src_path: matched.src_path,
+              dst_path: matched.dst_path,
+            });
+          }
         }
       }
     });
 
-    console.log(returnedObj)
+    console.log('Committing changes to disk:', returnedObj);
 
-    // commit endpoint only supports 1 change at a time
-    returnedObj.forEach(async (change) => {
-      const response = await fetch('http://localhost:8000/commit', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify(change),
-      });
-      console.log(response);
-    });
+    // Commit all changes concurrently
+    await Promise.all(
+      returnedObj.map((change) =>
+        fetch('http://localhost:8000/commit', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify(change),
+        }).then((res) => res.json()).catch((err) => console.error('Commit error:', err))
+      )
+    );
 
     // clean objects
     setNewOldMap([]);
