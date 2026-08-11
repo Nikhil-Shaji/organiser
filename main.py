@@ -2,6 +2,7 @@ import os
 import json
 import argparse
 import pathlib
+import shutil
 from llama_index.core import SimpleDirectoryReader
 import colorama
 from pathlib import Path
@@ -14,7 +15,7 @@ import asyncio
 from dotenv import load_dotenv
 import click
 load_dotenv()
-colorama.init()  # Initializes colorama to make it work on Windows as well
+colorama.init()
 
 
 @click.command()
@@ -31,10 +32,10 @@ def main(src_path, dst_path, auto_yes=False):
     BASE_DIR = pathlib.Path(dst_path)
     BASE_DIR.mkdir(exist_ok=True)
 
-    # Recursively create dictionary from file paths
+    # Recursively create dictionary from file paths for display
     tree = {}
     for file in files:
-        parts = Path(file["dst_path"]).parts
+        parts = Path(file.get("dst_path", "")).parts
         current = tree
         for part in parts:
             current = current.setdefault(part, {})
@@ -42,25 +43,28 @@ def main(src_path, dst_path, auto_yes=False):
     tree = {dst_path: tree}
 
     tr = LeftAligned(draw=BoxStyle(gfx=BOX_LIGHT, horiz_len=1))
+    print("\nPROPOSED DIRECTORY STRUCTURE:")
     print(tr(tree))
 
-    # Prepend base path to dst_path
-    for file in files:
-        file["dst_path"] = os.path.join(src_path, file["dst_path"])
-        file["summary"] = summaries[files.index(file)]["summary"]
-
     if not auto_yes and not click.confirm(
-        "Proceed with directory structure?", default=True
+        "\nProceed with copying files to the organized structure?", default=True
     ):
         click.echo("Operation cancelled.")
         return
 
+    print("\nOrganizing files...")
+    copied_count = 0
     for file in files:
-        file["path"] = pathlib.Path(file["dst_path"])
-        # Create file in specified base directory
-        (BASE_DIR / file["path"]).parent.mkdir(parents=True, exist_ok=True)
-        with open(BASE_DIR / file["path"], "w") as f:
-            f.write("")
+        src_file = os.path.join(src_path, file["src_path"])
+        dst_file = os.path.join(dst_path, file["dst_path"])
+
+        if os.path.exists(src_file) and os.path.isfile(src_file):
+            os.makedirs(os.path.dirname(dst_file), exist_ok=True)
+            shutil.copy2(src_file, dst_file)
+            copied_count += 1
+            print(colored(f"✔ Copied: {file['src_path']} ➔ {file['dst_path']}", "green"))
+
+    print(colored(f"\nSuccessfully organized {copied_count} files into '{dst_path}'!", "cyan"))
 
 
 if __name__ == "__main__":
