@@ -52,7 +52,7 @@ async def get_dir_summaries(path: str):
 def load_documents(path: str):
     reader = SimpleDirectoryReader(
         input_dir=path,
-        recursive=True,
+        recursive=False,
         required_exts=[
             ".pdf",
             ".txt",

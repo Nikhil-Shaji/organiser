@@ -28,17 +28,36 @@ Your response must be a JSON object with the following schema:
 
 
 def create_file_tree(summaries: list, session=None):
-    model_name = os.environ.get("OLLAMA_MODEL", "llama3")
-    client = ollama.Client()
-    chat_completion = client.chat(
-        messages=[
-            {"role": "system", "content": FILE_PROMPT},
-            {"role": "user", "content": json.dumps(summaries)},
-        ],
-        model=model_name,
-        format="json",
-        options={"temperature": 0},
-    )
+    if not summaries:
+        return []
 
-    file_tree = json.loads(chat_completion["message"]["content"])["files"]
-    return file_tree
+    model_name = os.environ.get("OLLAMA_MODEL", "llama3")
+    
+    # Compact payload so Ollama generates tree response instantly
+    compact_summaries = [
+        {
+            "src_path": s.get("file_path", ""),
+            "summary": (s.get("summary") or "")[:120]
+        }
+        for s in summaries
+    ]
+
+    try:
+        client = ollama.Client()
+        chat_completion = client.chat(
+            messages=[
+                {"role": "system", "content": FILE_PROMPT},
+                {"role": "user", "content": json.dumps(compact_summaries)},
+            ],
+            model=model_name,
+            format="json",
+            options={"temperature": 0, "num_predict": 1024},
+        )
+        res_json = json.loads(chat_completion["message"]["content"])
+        if isinstance(res_json, dict) and "files" in res_json and isinstance(res_json["files"], list):
+            return res_json["files"]
+    except Exception as e:
+        print("Tree generator fallback due to exception:", e)
+
+    # Fast fallback if LLM times out or returns unexpected format
+    return [{"src_path": s.get("file_path", ""), "dst_path": s.get("file_path", "")} for s in summaries]
