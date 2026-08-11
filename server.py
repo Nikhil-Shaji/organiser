@@ -61,7 +61,7 @@ app.add_middleware(
     CORSMiddleware,
     allow_origins=origins,
     allow_credentials=True,
-    allow_methods=["*"],  # Or restrict to ['POST', 'GET', etc.]
+    allow_methods=["*"],
     allow_headers=["*"],
 )
 
@@ -98,7 +98,6 @@ async def batch(request: Request):
 
     # Prepend base path to dst_path
     for file in files:
-        # file["dst_path"] = os.path.join(path, file["dst_path"])
         file["summary"] = summaries[files.index(file)]["summary"]
 
     agentops.end_session(
@@ -120,8 +119,6 @@ async def watch(request: Request):
     await event_handler.set_summaries()
     observer.schedule(event_handler, path, recursive=True)
     observer.start()
-
-    # background_tasks.add_task(observer.start)
 
     def stream():
         while True:
@@ -153,7 +150,6 @@ async def commit(request: CommitRequest):
     os.makedirs(dst_directory, exist_ok=True)
 
     try:
-        # If src is a file and dst is a directory, move the file into dst with the original filename.
         if os.path.isfile(src) and os.path.isdir(dst):
             shutil.move(src, os.path.join(dst, os.path.basename(src)))
         else:

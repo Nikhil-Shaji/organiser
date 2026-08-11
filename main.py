@@ -1,6 +1,7 @@
 import sys
-if hasattr(sys.stdout, "reconfigure"):
-    sys.stdout.reconfigure(encoding="utf-8")
+import asyncio
+if sys.platform == "win32":
+    asyncio.set_event_loop_policy(asyncio.WindowsProactorEventLoopPolicy())
 
 import os
 import json
@@ -15,7 +16,6 @@ from asciitree import LeftAligned
 from asciitree.drawing import BoxStyle, BOX_LIGHT
 from src.loader import get_dir_summaries
 from src.tree_generator import create_file_tree
-import asyncio
 from dotenv import load_dotenv
 import click
 load_dotenv()

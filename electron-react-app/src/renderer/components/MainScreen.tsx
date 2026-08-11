@@ -15,8 +15,8 @@ import WandIcon from './Icons/WandIcon';
 import TelescopeIcon from './Icons/TelescopeIcon';
 import TelescopeButton from './TelescopeButton';
 import EnterIcon from './Icons/EnterIcon';
-import ollamaWave from '../../../assets/ollama_wave.gif'
-import llamaFsLogo from '../../../assets/llama_fs.png'
+import ollamaWave from '../../../assets/ollama_wave.gif';
+import llamaFsLogo from '../../../assets/llama_fs.png';
 
 const supportedFileTypes = ['.pdf', '.txt', '.png', '.jpg', '.jpeg', '.pptx', '.docx', '.xlsx'];
 
@@ -62,10 +62,8 @@ function buildTree(paths) {
 
       if (!existingPath) {
         if (index === parts.length - 1) {
-          // It's a file, include summary, src_path, and dst_path
           existingPath = { name: part, summary: summary, src_path: src_path, dst_path: dst_path };
         } else {
-          // It's a directory
           existingPath = { name: part, children: [] };
         }
         currentLevel.push(existingPath);
@@ -87,14 +85,12 @@ function MainScreen() {
   const [filePath, setFilePath] = useState('/Users/reibs/Projects/llama-fs/sample_data');
   const [loading, setLoading] = useState(false);
 
-  // Function to handle file selection
   const handleFileSelect = (fileData: any) => {
     setSelectedFile(fileData);
   };
 
   const [newOldMap, setNewOldMap] = useState([]);
   const [preOrderedFiles, setPreOrderedFiles] = useState([]);
-  // const preOrderedFiles = preorderTraversal(files, '', -1).slice(1);
   const [acceptedState, setAcceptedState] = React.useState([]);
 
   const handleBatch = async () => {
@@ -106,7 +102,6 @@ function MainScreen() {
       },
       body: JSON.stringify({
         path: filePath
-        // path: '/Users/reibs/Projects/llama-fs/sample_data',
       }),
     });
     const data = await response.json();
@@ -122,51 +117,36 @@ function MainScreen() {
     );
     setLoading(false);
   };
-  const handleWatch = async () => {
-    setLoading(true);
-    const response = await fetch('http://localhost:8000/batch', {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-      },
-      body: JSON.stringify({
-        path: filePath
-        // path: '/Users/reibs/Projects/llama-fs/sample_data',
-      }),
-    });
-  };
-
 
   const handleConfirmSelectedChanges = async () => {
-    const returnedObj: any[] = [];
-    preOrderedFiles.forEach((file: any) => {
+    const returnedObj = [];
+    preOrderedFiles.forEach((file) => {
       const isAccepted = acceptedState[file.fullfilename];
       if (isAccepted) {
         if (file.src_path && file.dst_path) {
           returnedObj.push({
             base_path: filePath,
             src_path: file.src_path,
-            dst_path: file.dst_path,
+            dst_path: file.dst_path
           });
         } else {
-          const noRootFileName = file.fullfilename.replace(/^\/root\//, '').replace(/\\/g, '/');
+          const noRootFileName = file.fullfilename.replace('/root/', '').replace(/\\/g, '/');
           const matched = newOldMap.find(
-            (change: any) => (change.dst_path || '').replace(/\\/g, '/').replace(/^\/+/, '') === noRootFileName
+            (change) => (change.dst_path || '').replace(/\\/g, '/').replace(/^\/+/, '') === noRootFileName
           );
           if (matched) {
             returnedObj.push({
               base_path: filePath,
               src_path: matched.src_path,
-              dst_path: matched.dst_path,
+              dst_path: matched.dst_path
             });
           }
         }
       }
     });
 
-    console.log('Committing changes to disk:', returnedObj);
+    console.log('Committing changes:', returnedObj);
 
-    // Commit all changes concurrently
     await Promise.all(
       returnedObj.map((change) =>
         fetch('http://localhost:8000/commit', {
@@ -179,13 +159,11 @@ function MainScreen() {
       )
     );
 
-    // clean objects
     setNewOldMap([]);
     setPreOrderedFiles([]);
     setAcceptedState([]);
   };
 
-  // Add the className 'dark' to main div to enable dark mode
   return (
     <div className="flex h-screen w-full">
       <div className="bg-gray-100 dark:bg-gray-800 border-r border-gray-200 dark:border-gray-700 p-4 flex flex-col gap-4">
@@ -237,7 +215,6 @@ function MainScreen() {
             style={{ maxHeight: 'calc(100vh - 4rem)' }}
           >
             {loading ? (
-              // Existing loading block
               <div className="flex flex-col items-center">
                 <h2 className="text-lg font-semibold mb-2">Reading and classifying your files...</h2>
                 <div className="flex justify-center" style={{ width: '50%' }}>
@@ -245,7 +222,6 @@ function MainScreen() {
                 </div>
               </div>
             ) : preOrderedFiles.length === 0 ? (
-              // Render llamaFsLogo and supported file types when not loading and no files
               <div className="flex flex-col items-center" style={{ height: '100%' }}>
                 <h1 className="text-lg font-semibold mb-2">Llama-FS</h1>
                 <p>Organize your drive with LLMs. </p>
@@ -260,7 +236,6 @@ function MainScreen() {
                 </ul>
               </div>
             ) : (
-              // Existing file details block
               <FileDetails fileData={selectedFile} />
             )}
             {preOrderedFiles.map((file) => (
@@ -278,8 +253,6 @@ function MainScreen() {
           </div>
           <div className="w-1/2 overflow-auto p-4">
             <FileDetails fileData={selectedFile} />
-            {/* Container for explaining the data in the file line that's selected */}
-            {/* This container will be populated with content dynamically based on the selected FileLine */}
           </div>
         </div>
       </div>
