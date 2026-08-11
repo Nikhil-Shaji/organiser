@@ -114,7 +114,7 @@ function MainScreen() {
     setPreOrderedFiles(preOrderedTreeData);
     setAcceptedState(
       preOrderedTreeData.reduce(
-        (acc, file) => ({ ...acc, [file.fullfilename]: false }),
+        (acc, file) => ({ ...acc, [file.fullfilename]: true }),
         {},
       ),
     );
