@@ -1,3 +1,7 @@
+import sys
+if hasattr(sys.stdout, "reconfigure"):
+    sys.stdout.reconfigure(encoding="utf-8")
+
 import os
 import json
 import argparse
@@ -42,9 +46,13 @@ def main(src_path, dst_path, auto_yes=False):
 
     tree = {dst_path: tree}
 
-    tr = LeftAligned(draw=BoxStyle(gfx=BOX_LIGHT, horiz_len=1))
     print("\nPROPOSED DIRECTORY STRUCTURE:")
-    print(tr(tree))
+    try:
+        tr = LeftAligned(draw=BoxStyle(gfx=BOX_LIGHT, horiz_len=1))
+        print(tr(tree))
+    except Exception:
+        for file in files:
+            print(f"  {file.get('src_path', '')} -> {file.get('dst_path', '')}")
 
     if not auto_yes and not click.confirm(
         "\nProceed with copying files to the organized structure?", default=True
