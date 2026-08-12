@@ -1,4 +1,7 @@
-import asyncio
+import sys
+import warnings
+warnings.filterwarnings("ignore", category=DeprecationWarning)
+
 import json
 import os
 from collections import defaultdict
@@ -36,7 +39,8 @@ async def get_dir_summaries(path: str):
 
     # Convert path to relative path
     for summary in summaries:
-        summary["file_path"] = os.path.relpath(summary["file_path"], path)
+        rel_path = os.path.relpath(summary["file_path"], path)
+        summary["file_path"] = rel_path
 
     return summaries
 
@@ -45,7 +49,7 @@ async def get_dir_summaries(path: str):
 def load_documents(path: str):
     reader = SimpleDirectoryReader(
         input_dir=path,
-        recursive=True,
+        recursive=False,
         required_exts=[
             ".pdf",
             ".txt",
@@ -54,19 +58,17 @@ def load_documents(path: str):
             ".jpeg",
         ],
     )
-    splitter = TokenTextSplitter(chunk_size=6144)
+    splitter = TokenTextSplitter(chunk_size=3000)
     documents = []
     for docs in reader.iter_data():
         if len(docs) > 1:
             for d in docs:
                 contents = splitter.split_text("\n".join(d.text))
-                if len(contents) > 0:
-                    text = contents[0]
-                else:
-                    text = ""
-                documents.append(Document(text=text, metadata=docs[0].metadata))
+                text = contents[0] if len(contents) > 0 else ""
+                documents.append(Document(text=text[:3000], metadata=docs[0].metadata))
         else:
-            documents.append(docs[0])
+            text = docs[0].text[:3000] if hasattr(docs[0], 'text') and docs[0].text else ""
+            documents.append(Document(text=text, metadata=docs[0].metadata))
     return documents
 
 
@@ -99,12 +101,20 @@ Write your response a JSON object with the following schema:
     attempt = 0
     model_name = os.environ.get("OLLAMA_MODEL", "llama3")
     async_client = ollama.AsyncClient()
+    
+    # Safely truncate content payload
+    file_path = doc.get("file_path", "") or doc.get("file_name", "unknown_file")
+    doc_payload = {
+        "file_path": file_path,
+        "content": str(doc.get("content", ""))[:3000]
+    }
+
     while attempt < max_retries:
         try:
             chat_completion = await async_client.chat(
                 messages=[
                     {"role": "system", "content": PROMPT},
-                    {"role": "user", "content": json.dumps(doc)},
+                    {"role": "user", "content": json.dumps(doc_payload)},
                 ],
                 model=model_name,
                 format="json",
@@ -112,57 +122,65 @@ Write your response a JSON object with the following schema:
             )
             break
         except Exception as e:
-            print("Error {}".format(e))
+            print(f"Ollama error attempt {attempt}: {e}")
             attempt += 1
 
-    summary = json.loads(chat_completion["message"]["content"])
+    try:
+        raw_res = chat_completion["message"]["content"]
+        parsed = json.loads(raw_res)
+        summary = parsed if isinstance(parsed, dict) else {"summary": str(parsed)}
+    except Exception:
+        summary = {"summary": "Document file"}
+
+    if "file_path" not in summary or not summary["file_path"]:
+        summary["file_path"] = file_path
 
     try:
-        print(colored(summary["file_path"], "green"))
-        print(summary["summary"])
+        fp_str = str(summary["file_path"]).encode(sys.stdout.encoding, errors='replace').decode(sys.stdout.encoding)
+        sum_str = str(summary.get("summary", "")).encode(sys.stdout.encoding, errors='replace').decode(sys.stdout.encoding)
+        print(colored(fp_str, "green"))
+        print(sum_str)
         print("-" * 80 + "\n")
-    except KeyError as e:
-        print(e)
-        print(summary)
+    except Exception as e:
+        print("Log error:", e)
 
     return summary
 
 
 async def summarize_image_document(doc: ImageDocument, client):
-    PROMPT = """
-You will be provided with an image along with its metadata. Provide a summary of the image contents. The purpose of the summary is to organize files based on their content. To this end provide a concise but informative summary. Make the summary as specific to the file as possible.
-
-Write your response a JSON object with the following schema:
-
-```json
-{
-    "file_path": "path to the file including name",
-    "summary": "summary of the content"
-}
-```
-""".strip()
-
-    client = ollama.AsyncClient()
-    chat_completion = await client.chat(
-        messages=[
-            {
-                "role": "user",
-                "content": "Summarize the contents of this image.",
-                "images": [doc.image_path],
-            },
-        ],
-        model="moondream",
-        options={"num_predict": 128},
-    )
+    file_path = getattr(doc, 'image_path', '') or getattr(doc, 'file_path', 'unknown_image')
+    summary_text = "Image file"
+    try:
+        async_client = ollama.AsyncClient()
+        chat_completion = await async_client.chat(
+            messages=[
+                {
+                    "role": "user",
+                    "content": "Summarize the contents of this image in one concise sentence.",
+                    "images": [file_path],
+                },
+            ],
+            model="moondream",
+            options={"num_predict": 128},
+        )
+        summary_text = chat_completion["message"]["content"]
+    except Exception as e:
+        print(f"Error summarizing image {file_path}: {e}")
 
     summary = {
-        "file_path": doc.image_path,
-        "summary": chat_completion["message"]["content"],
+        "file_path": file_path,
+        "summary": summary_text,
     }
 
-    print(colored(summary["file_path"], "green"))
-    print(summary["summary"])
-    print("-" * 80 + "\n")
+    try:
+        fp_str = str(summary["file_path"]).encode(sys.stdout.encoding, errors='replace').decode(sys.stdout.encoding)
+        sum_str = str(summary["summary"]).encode(sys.stdout.encoding, errors='replace').decode(sys.stdout.encoding)
+        print(colored(fp_str, "green"))
+        print(sum_str)
+        print("-" * 80 + "\n")
+    except Exception as e:
+        print("Log error:", e)
+
     return summary
 
 
@@ -195,7 +213,7 @@ def merge_summary_documents(summaries, metadata_list):
     }
 
     file_list = [
-        {"summary": file_summaries[file["file_path"]], **file} for file in metadata_list
+        {"summary": file_summaries.get(file["file_path"], "Summary unavailable"), **file} for file in metadata_list
     ]
 
     return file_list
@@ -206,9 +224,9 @@ def get_file_summary(path: str):
     reader = SimpleDirectoryReader(input_files=[path]).iter_data()
 
     docs = next(reader)
-    splitter = TokenTextSplitter(chunk_size=6144)
-    text = splitter.split_text("\n".join([d.text for d in docs]))[0]
-    doc = Document(text=text, metadata=docs[0].metadata)
+    splitter = TokenTextSplitter(chunk_size=3000)
+    text = splitter.split_text("\n".join([d.text for d in docs]))[0] if hasattr(docs[0], 'text') else ""
+    doc = Document(text=text[:3000], metadata=docs[0].metadata)
     summary = dispatch_summarize_document_sync(doc, client)
     return summary
 
@@ -236,51 +254,77 @@ Write your response a JSON object with the following schema:
 ```
 """.strip()
 
+    file_path = doc.get("file_path", "") or doc.get("file_name", "unknown_file")
+    doc_payload = {
+        "file_path": file_path,
+        "content": str(doc.get("content", ""))[:3000]
+    }
+
     model_name = os.environ.get("OLLAMA_MODEL", "llama3")
     sync_client = ollama.Client()
-    chat_completion = sync_client.chat(
-        messages=[
-            {"role": "system", "content": PROMPT},
-            {"role": "user", "content": json.dumps(doc)},
-        ],
-        model=model_name,
-        format="json",
-        options={"temperature": 0},
-    )
-    summary = json.loads(chat_completion["message"]["content"])
+    try:
+        chat_completion = sync_client.chat(
+            messages=[
+                {"role": "system", "content": PROMPT},
+                {"role": "user", "content": json.dumps(doc_payload)},
+            ],
+            model=model_name,
+            format="json",
+            options={"temperature": 0},
+        )
+        raw_res = chat_completion["message"]["content"]
+        parsed = json.loads(raw_res)
+        summary = parsed if isinstance(parsed, dict) else {"summary": str(parsed)}
+    except Exception:
+        summary = {"summary": "Document file"}
+
+    if "file_path" not in summary or not summary["file_path"]:
+        summary["file_path"] = file_path
 
     try:
-        print(colored(summary["file_path"], "green"))
-        print(summary["summary"])
+        fp_str = str(summary["file_path"]).encode(sys.stdout.encoding, errors='replace').decode(sys.stdout.encoding)
+        sum_str = str(summary.get("summary", "")).encode(sys.stdout.encoding, errors='replace').decode(sys.stdout.encoding)
+        print(colored(fp_str, "green"))
+        print(sum_str)
         print("-" * 80 + "\n")
-    except KeyError as e:
-        print(e)
-        print(summary)
+    except Exception as e:
+        print("Log error:", e)
 
     return summary
 
 
 def summarize_image_document_sync(doc: ImageDocument, client):
-    client = ollama.Client()
-    chat_completion = client.chat(
-        messages=[
-            {
-                "role": "user",
-                "content": "Summarize the contents of this image.",
-                "images": [doc.image_path],
-            },
-        ],
-        model="moondream",
-        options={"num_predict": 128},
-    )
+    file_path = getattr(doc, 'image_path', '') or getattr(doc, 'file_path', 'unknown_image')
+    summary_text = "Image file"
+    try:
+        sync_client = ollama.Client()
+        chat_completion = sync_client.chat(
+            messages=[
+                {
+                    "role": "user",
+                    "content": "Summarize the contents of this image.",
+                    "images": [file_path],
+                },
+            ],
+            model="moondream",
+            options={"num_predict": 128},
+        )
+        summary_text = chat_completion["message"]["content"]
+    except Exception as e:
+        print(f"Error summarizing image {file_path}: {e}")
 
     summary = {
-        "file_path": doc.image_path,
-        "summary": chat_completion["message"]["content"],
+        "file_path": file_path,
+        "summary": summary_text,
     }
 
-    print(colored(summary["file_path"], "green"))
-    print(summary["summary"])
-    print("-" * 80 + "\n")
+    try:
+        fp_str = str(summary["file_path"]).encode(sys.stdout.encoding, errors='replace').decode(sys.stdout.encoding)
+        sum_str = str(summary["summary"]).encode(sys.stdout.encoding, errors='replace').decode(sys.stdout.encoding)
+        print(colored(fp_str, "green"))
+        print(sum_str)
+        print("-" * 80 + "\n")
+    except Exception as e:
+        print("Log error:", e)
 
     return summary
